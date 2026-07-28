@@ -13,5 +13,18 @@ int main() {
     }
     std::cout << "Sum of 1 to 10 is " << sum << std::endl;
     std::cout << "Sum of 1 to 20 is " << sum2 << std::endl;
+
+    int age = 8;
+    // Tips：int &refAge = age
+    int& refAge = age;
+
+    refAge = 10;
+    std::cout << refAge << std::endl;
+    // 打印refAge内存地址
+    std::cout << &refAge << std::endl;
+    std::cout << age << std::endl;
+    // 打印age内存地址
+    std::cout << &age << std::endl;
+
     return 0;
 }
