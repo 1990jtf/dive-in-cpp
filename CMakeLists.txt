@@ -5,4 +5,5 @@ set(CMAKE_CXX_STANDARD 14)
 
 add_executable(dive_in_cpp
         main.cpp
-        ptr.cpp)
+        ptr.cpp
+)

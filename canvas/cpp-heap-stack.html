@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>C++ 堆与栈：可视化讲解</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0f1419;
+      --bg-elevated: #171d24;
+      --bg-panel: #1c2430;
+      --text: #e8eef4;
+      --text-2: #9aabbc;
+      --text-3: #6b7c8f;
+      --stroke: #2a3544;
+      --stroke-2: #3a4a5c;
+      --fill: #243040;
+      --fill-2: #1a2330;
+      --accent: #3d9cf0;
+      --accent-soft: rgba(61, 156, 240, 0.18);
+      --stack: #3d9cf0;
+      --heap: #3dba8a;
+      --heap-soft: rgba(61, 186, 138, 0.22);
+      --warn: #e6a23c;
+      --danger: #e85d6a;
+      --ok: #3dba8a;
+      --radius: 8px;
+      --font: "IBM Plex Sans", system-ui, sans-serif;
+      --mono: "IBM Plex Mono", ui-monospace, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--font);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, rgba(61, 156, 240, 0.12), transparent 55%),
+        radial-gradient(900px 500px at 100% 0%, rgba(61, 186, 138, 0.08), transparent 50%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    h1 {
+      font-size: 1.75rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin: 12px 0 8px;
+    }
+    h2 {
+      font-size: 1.25rem;
+      font-weight: 650;
+      margin: 0;
+    }
+    h3 {
+      font-size: 0.95rem;
+      font-weight: 600;
+      margin: 0 0 6px;
+    }
+    p { margin: 0; }
+    .muted { color: var(--text-2); }
+    .dim { color: var(--text-3); font-size: 0.875rem; }
+    .small { font-size: 0.875rem; }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .tab {
+      border: 1px solid var(--stroke);
+      background: transparent;
+      color: var(--text-2);
+      font: 500 0.875rem var(--font);
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.2s, color 0.2s, border-color 0.2s;
+    }
+    .tab:hover { border-color: var(--stroke-2); color: var(--text); }
+    .tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0a121a;
+    }
+
+    .panel { display: none; animation: fadeIn 0.35s ease; }
+    .panel.active { display: block; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin: 16px 0;
+    }
+    .stat {
+      background: var(--bg-panel);
+      border: 1px solid var(--stroke);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+    .stat strong {
+      display: block;
+      font-size: 1.05rem;
+      margin-bottom: 4px;
+    }
+    .stat span { color: var(--text-2); font-size: 0.8rem; }
+    .stat.info strong { color: var(--accent); }
+    .stat.warn strong { color: var(--warn); }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 16px;
+    }
+    .grid-2eq { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .stack-col { display: flex; flex-direction: column; gap: 12px; }
+
+    .card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--stroke);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .card-h {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--stroke);
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+    .card-b { padding: 14px; }
+
+    .pill {
+      font-size: 0.72rem;
+      font-weight: 500;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--fill);
+      color: var(--text-2);
+      border: 1px solid var(--stroke);
+      white-space: nowrap;
+    }
+    .pill.on {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: transparent;
+    }
+
+    .callout {
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      border: 1px solid var(--stroke);
+      background: var(--fill-2);
+      margin: 12px 0;
+    }
+    .callout strong { display: block; margin-bottom: 4px; }
+    .callout.info { border-color: rgba(61,156,240,0.35); background: rgba(61,156,240,0.08); }
+    .callout.warn { border-color: rgba(230,162,60,0.4); background: rgba(230,162,60,0.08); }
+    .callout.ok { border-color: rgba(61,186,138,0.4); background: rgba(61,186,138,0.08); }
+    .callout.danger { border-color: rgba(232,93,106,0.4); background: rgba(232,93,106,0.08); }
+
+    pre, .code-block {
+      margin: 0;
+      padding: 12px;
+      border-radius: 6px;
+      background: var(--fill-2);
+      border: 1px solid var(--stroke);
+      font-family: var(--mono);
+      font-size: 0.8125rem;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      overflow-x: auto;
+    }
+    code {
+      font-family: var(--mono);
+      font-size: 0.85em;
+      background: var(--fill);
+      padding: 1px 5px;
+      border-radius: 3px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.875rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--stroke);
+      vertical-align: top;
+    }
+    th { color: var(--text-2); font-weight: 600; background: var(--fill-2); }
+    tr:nth-child(even) td { background: rgba(255,255,255,0.015); }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .toolbar .spacer { flex: 1; }
+
+    button.btn {
+      font: 500 0.875rem var(--font);
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--stroke);
+      background: var(--fill);
+      color: var(--text);
+      cursor: pointer;
+      transition: background 0.15s, opacity 0.15s;
+    }
+    button.btn:hover:not(:disabled) { background: var(--stroke-2); }
+    button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    button.btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0a121a;
+    }
+    button.btn.ghost {
+      background: transparent;
+    }
+
+    .step-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 12px 0;
+    }
+    .step-pill {
+      font-size: 0.72rem;
+      padding: 4px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--stroke);
+      color: var(--text-3);
+      background: transparent;
+      cursor: pointer;
+    }
+    .step-pill.active {
+      color: #0a121a;
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    /* Stack visual */
+    .mem-frame {
+      min-height: 220px;
+      border-radius: 6px;
+      border: 1px solid var(--stroke);
+      background: var(--bg);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .mem-empty {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-3);
+      font-size: 0.875rem;
+      border: 1px dashed var(--stroke-2);
+      border-radius: 4px;
+      min-height: 160px;
+    }
+    .frame {
+      border-radius: 4px;
+      border: 1px solid var(--stroke-2);
+      background: var(--fill-2);
+      padding: 8px 10px;
+      animation: slideIn 0.35s ease;
+    }
+    .frame.active {
+      border-color: var(--stack);
+      background: var(--accent-soft);
+    }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(-10px) scale(0.98); }
+      to { opacity: 1; transform: none; }
+    }
+    .frame-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+    }
+    .frame-vars {
+      margin-top: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      color: var(--text-2);
+      font-size: 0.8rem;
+    }
+
+    /* Heap visual */
+    .heap-pool {
+      min-height: 200px;
+      border-radius: 6px;
+      border: 1px solid var(--stroke);
+      background: var(--bg);
+      padding: 10px;
+      display: flex;
+      flex-direction: row;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: stretch;
+    }
+    .heap-block {
+      flex: 1 1 120px;
+      min-height: 120px;
+      border-radius: 4px;
+      padding: 10px;
+      border: 1px solid var(--stroke-2);
+      background: var(--fill-2);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      animation: growIn 0.4s ease;
+      transition: opacity 0.4s, background 0.4s;
+    }
+    .heap-block.accent {
+      border-color: var(--heap);
+      background: var(--heap-soft);
+    }
+    .heap-block.freed {
+      border-style: dashed;
+      border-color: var(--stroke-2);
+      background: transparent;
+      opacity: 0.55;
+    }
+    @keyframes growIn {
+      from { opacity: 0; transform: scale(0.92); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .ptr-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: 4px;
+      background: var(--fill-2);
+      border: 1px solid var(--stroke);
+      margin-top: 6px;
+    }
+
+    .rule strong { display: block; margin-bottom: 4px; }
+
+    .addr-row {
+      display: flex;
+      justify-content: space-between;
+      color: var(--text-3);
+      font-size: 0.8rem;
+      margin-bottom: 6px;
+    }
+
+    .footer-note {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--stroke);
+      color: var(--text-3);
+      font-size: 0.8rem;
+    }
+
+    .svg-wrap { width: 100%; }
+    .svg-wrap svg { width: 100%; max-height: 280px; display: block; }
+
+    @media (max-width: 800px) {
+      .stats { grid-template-columns: 1fr 1fr; }
+      .grid-2, .grid-2eq, .grid-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="tabs" id="tabs">
+      <button class="tab active" data-tab="layout">内存全景</button>
+      <button class="tab" data-tab="stack">栈动画</button>
+      <button class="tab" data-tab="heap">堆动画</button>
+      <button class="tab" data-tab="compare">对比表</button>
+      <button class="tab" data-tab="pitfalls">常见陷阱</button>
+    </div>
+
+    <h1>C++ 堆与栈：可视化讲解</h1>
+    <p class="muted">用分步动画看清：栈帧如何进出、堆块如何申请释放、指针如何跨区引用。点上方标签切换章节，点「下一步」推进动画。</p>
+
+    <!-- LAYOUT -->
+    <section class="panel active" id="panel-layout">
+      <div class="stats">
+        <div class="stat info"><strong>栈 Stack</strong><span>自动 · 作用域结束即释放</span></div>
+        <div class="stat warn"><strong>堆 Heap</strong><span>手动 · new/delete 控制</span></div>
+        <div class="stat"><strong>O(1)</strong><span>栈分配：移动栈指针</span></div>
+        <div class="stat warn"><strong>较慢</strong><span>堆分配：找空闲块 + 元数据</span></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-h">一张图看懂布局 <span class="pill">进程地址空间</span></div>
+          <div class="card-b">
+            <div class="svg-wrap">
+              <svg viewBox="0 0 360 260" xmlns="http://www.w3.org/2000/svg">
+                <rect x="40" y="4" width="240" height="252" rx="6" fill="#171d24" stroke="#2a3544"/>
+                <rect x="48" y="8" width="224" height="52" rx="4" fill="#3d9cf0" opacity="0.92"/>
+                <text x="160" y="30" text-anchor="middle" fill="#0a121a" font-size="13" font-weight="600" font-family="IBM Plex Sans, sans-serif">栈 Stack</text>
+                <text x="160" y="46" text-anchor="middle" fill="#0a121a" font-size="10" opacity="0.85" font-family="IBM Plex Sans, sans-serif">高地址 → 向下生长</text>
+                <rect x="48" y="68" width="224" height="36" rx="4" fill="#243040"/>
+                <text x="160" y="86" text-anchor="middle" fill="#6b7c8f" font-size="13" font-weight="600" font-family="IBM Plex Sans, sans-serif">↓ 空闲（可映射）</text>
+                <text x="160" y="100" text-anchor="middle" fill="#6b7c8f" font-size="10" font-family="IBM Plex Sans, sans-serif">栈与堆之间的空隙</text>
+                <rect x="48" y="112" width="224" height="52" rx="4" fill="#3dba8a" opacity="0.92"/>
+                <text x="160" y="134" text-anchor="middle" fill="#0a121a" font-size="13" font-weight="600" font-family="IBM Plex Sans, sans-serif">堆 Heap</text>
+                <text x="160" y="150" text-anchor="middle" fill="#0a121a" font-size="10" opacity="0.85" font-family="IBM Plex Sans, sans-serif">低地址 → 向上生长</text>
+                <rect x="48" y="172" width="224" height="28" rx="4" fill="#1a2330"/>
+                <text x="160" y="190" text-anchor="middle" fill="#9aabbc" font-size="12" font-weight="600" font-family="IBM Plex Sans, sans-serif">BSS / Data · 全局静态</text>
+                <rect x="48" y="208" width="224" height="36" rx="4" fill="#243040"/>
+                <text x="160" y="230" text-anchor="middle" fill="#e8eef4" font-size="12" font-weight="600" font-family="IBM Plex Sans, sans-serif">代码段 Text · 机器指令</text>
+                <text x="300" y="30" fill="#6b7c8f" font-size="11" font-family="IBM Plex Mono, monospace">高地址</text>
+                <text x="300" y="240" fill="#6b7c8f" font-size="11" font-family="IBM Plex Mono, monospace">低地址</text>
+                <line x1="292" y1="40" x2="292" y2="220" stroke="#2a3544" stroke-width="1"/>
+                <polygon points="292,36 288,44 296,44" fill="#2a3544"/>
+                <polygon points="292,224 288,216 296,216" fill="#2a3544"/>
+              </svg>
+            </div>
+            <p class="dim" style="margin-top:10px">箭头：栈向下长、堆向上长，中间是尚未提交的地址空间。两者相撞（极少见，或人为撑爆）会导致崩溃。</p>
+          </div>
+        </div>
+
+        <div class="stack-col">
+          <div class="card">
+            <div class="card-h">栈（Stack）</div>
+            <div class="card-b">
+              <p>存放函数调用的栈帧：返回地址、参数、局部变量、寄存器保存区。</p>
+              <p class="dim" style="margin-top:8px">从高地址向低地址生长。进入函数 → 栈指针下移（压栈）；返回 → 上移（弹栈）。大小通常有上限（如数 MB），爆了就是栈溢出。</p>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-h">堆（Heap）</div>
+            <div class="card-b">
+              <p>由运行时分配器管理的动态内存池。<code>new</code> / <code>malloc</code> 申请，<code>delete</code> / <code>free</code> 归还。</p>
+              <p class="dim" style="margin-top:8px">从低地址向高地址扩展。生命周期跨函数、跨作用域，但必须配对释放，否则泄漏或悬空。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <strong>一句话抓住本质</strong>
+        栈管「谁在跑、局部活多久」——跟调用链绑定；堆管「这块数据活多久」——跟 new/delete（或智能指针）绑定。指针可以住在栈上，却指向堆上的对象。
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <div class="card-h">对应的 C++ 存储期</div>
+        <div class="card-b" style="padding:0">
+          <table>
+            <thead>
+              <tr><th>存储期</th><th>典型写法</th><th>住在哪</th><th>何时销毁</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>自动 (automatic)</td><td><code>int x;</code> 函数内局部变量</td><td>栈</td><td>离开作用域</td></tr>
+              <tr><td>动态 (dynamic)</td><td><code>new / make_unique</code></td><td>堆</td><td>delete / 智能指针析构</td></tr>
+              <tr><td>静态 (static)</td><td><code>static / 全局变量</code></td><td>数据段 / BSS</td><td>程序结束</td></tr>
+              <tr><td>线程局部</td><td><code>thread_local</code></td><td>各线程专属区</td><td>线程结束</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- STACK -->
+    <section class="panel" id="panel-stack">
+      <div class="toolbar">
+        <h2>栈帧进出动画</h2>
+        <div class="spacer"></div>
+        <span class="dim" id="stack-step-label">步骤 1 / 7</span>
+        <button class="btn ghost" id="stack-reset">重置</button>
+        <button class="btn" id="stack-prev">上一步</button>
+        <button class="btn primary" id="stack-next">下一步</button>
+        <button class="btn" id="stack-play">自动播放</button>
+      </div>
+      <div class="callout info" id="stack-note"></div>
+      <div class="grid-2eq">
+        <div class="card">
+          <div class="card-h"><span id="stack-highlight"></span><span class="pill">当前代码</span></div>
+          <div class="card-b"><pre id="stack-code"></pre></div>
+        </div>
+        <div class="card">
+          <div class="card-h">运行时栈 <span class="pill">栈 · 高→低</span></div>
+          <div class="card-b">
+            <div class="addr-row"><span>高地址</span><span>← 栈顶方向</span></div>
+            <div class="mem-frame" id="stack-visual"></div>
+            <p class="dim" style="margin-top:6px">低地址（堆在更下方）</p>
+          </div>
+        </div>
+      </div>
+      <div class="step-pills" id="stack-pills"></div>
+      <div class="card">
+        <div class="card-h">你应该记住的栈规则</div>
+        <div class="card-b">
+          <div class="grid-3">
+            <div class="rule"><strong>LIFO</strong><p class="small muted">后进先出。当前函数永远在栈顶；返回后其帧立即失效。</p></div>
+            <div class="rule"><strong>自动释放</strong><p class="small muted">离开作用域 = 析构局部对象 + 弹帧。无需 delete 局部变量。</p></div>
+            <div class="rule"><strong>别返回地址</strong><p class="small muted">不要返回局部变量的指针/引用。帧没了，地址就是悬空的。</p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HEAP -->
+    <section class="panel" id="panel-heap">
+      <div class="toolbar">
+        <h2>堆分配 / 释放动画</h2>
+        <div class="spacer"></div>
+        <span class="dim" id="heap-step-label">步骤 1 / 5</span>
+        <button class="btn ghost" id="heap-reset">重置</button>
+        <button class="btn" id="heap-prev">上一步</button>
+        <button class="btn primary" id="heap-next">下一步</button>
+        <button class="btn" id="heap-play">自动播放</button>
+      </div>
+      <div class="callout warn" id="heap-note"></div>
+      <div class="grid-2eq">
+        <div class="card">
+          <div class="card-h"><span id="heap-highlight"></span><span class="pill">栈上的指针</span></div>
+          <div class="card-b">
+            <pre id="heap-code"></pre>
+            <h3 style="margin-top:12px">栈帧中的变量</h3>
+            <div id="heap-ptrs"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h">堆内存池 <span class="pill">堆 · 低→高</span></div>
+          <div class="card-b">
+            <div class="addr-row"><span>低地址</span><span>向高地址生长 →</span></div>
+            <div class="heap-pool" id="heap-visual"></div>
+            <p class="dim" style="margin-top:6px">虚线块 = 已 delete 的空洞，分配器稍后可能复用</p>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-h">new / delete 心智模型</div>
+        <div class="card-b">
+          <div class="grid-3">
+            <div class="rule"><strong>指针 ≠ 对象</strong><p class="small muted">指针在栈（或别处），对象在堆。删的是对象，不是指针变量本身。</p></div>
+            <div class="rule"><strong>谁 new 谁负责</strong><p class="small muted">每个 new 都要有唯一主人：delete、或 unique_ptr / shared_ptr。</p></div>
+            <div class="rule"><strong>配对释放</strong><p class="small muted">new → delete；new[] → delete[]。混用是未定义行为。</p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- COMPARE -->
+    <section class="panel" id="panel-compare">
+      <h2 style="margin-bottom:12px">堆 vs 栈：对照表</h2>
+      <div class="card">
+        <div class="card-b" style="padding:0">
+          <table>
+            <thead>
+              <tr><th>维度</th><th>栈 Stack</th><th>堆 Heap</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>分配方式</td><td>编译器自动（进入作用域）</td><td>程序员显式 new / 容器增长</td></tr>
+              <tr><td>释放方式</td><td>离开作用域自动析构</td><td>delete / 智能指针 / 容器析构</td></tr>
+              <tr><td>速度</td><td>极快（改栈指针）</td><td>较慢（查找、拆分、合并空闲块）</td></tr>
+              <tr><td>大小</td><td>通常较小（MB 级上限）</td><td>大得多（受虚拟内存限制）</td></tr>
+              <tr><td>碎片</td><td>几乎无（连续弹压）</td><td>可能产生内外碎片</td></tr>
+              <tr><td>线程</td><td>每线程独立一栈</td><td>进程共享，需自行同步</td></tr>
+              <tr><td>典型内容</td><td>局部变量、参数、返回地址</td><td>动态数组、对象、图/树节点</td></tr>
+              <tr><td>出错形态</td><td>栈溢出、返回局部地址</td><td>泄漏、双重释放、悬空指针</td></tr>
+              <tr><td>现代写法</td><td>普通局部变量、值语义</td><td>vector / unique_ptr / shared_ptr</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="grid-2eq" style="margin-top:16px">
+        <div class="card">
+          <div class="card-h">什么时候用栈？</div>
+          <div class="card-b">
+            <p>生命周期与函数/作用域一致</p>
+            <p style="margin-top:6px">尺寸已知且不大（或可用小 buffer）</p>
+            <p style="margin-top:6px">需要确定性的、极低开销的分配</p>
+            <p class="dim" style="margin-top:8px">例：循环计数器、临时结构体、不大的数组</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h">什么时候用堆？</div>
+          <div class="card-b">
+            <p>尺寸运行时才知道，或可能很大</p>
+            <p style="margin-top:6px">需要活过当前函数（所有权转移）</p>
+            <p style="margin-top:6px">多态、共享、图结构等需间接引用</p>
+            <p class="dim" style="margin-top:8px">例：动态数组、工厂创建的对象、缓存</p>
+          </div>
+        </div>
+      </div>
+      <div class="callout ok" style="margin-top:16px">
+        <strong>现代 C++ 建议</strong>
+        优先值语义与 RAII：能栈上就栈上；必须动态时用 <code>std::vector</code>、<code>std::string</code>、<code>std::unique_ptr</code>，让析构函数替你调用 delete。裸 <code>new</code>/<code>delete</code> 应极少出现在业务代码里。
+      </div>
+    </section>
+
+    <!-- PITFALLS -->
+    <section class="panel" id="panel-pitfalls">
+      <h2 style="margin-bottom:12px">可视化常见陷阱</h2>
+      <div class="grid-2eq">
+        <div class="card">
+          <div class="card-h">返回局部变量地址 <span class="pill">栈</span></div>
+          <div class="card-b">
+            <pre>int* bad() {
+  int x = 1;
+  return &amp;x;  // 帧销毁后悬空
+}</pre>
+            <p class="small muted" style="margin:10px 0">bar/foo 返回后，栈帧已弹出，但指针仍握着旧地址。解引用 = 未定义行为。</p>
+            <div class="callout danger"><strong>修法</strong>返回值拷贝，或返回堆上对象并由调用方接管（unique_ptr）。</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h">内存泄漏 <span class="pill">堆</span></div>
+          <div class="card-b">
+            <pre>void leak() {
+  int* p = new int[1000];
+  // 忘记 delete[] p
+}  // p 没了，块还在</pre>
+            <p class="small muted" style="margin:10px 0">栈上的指针没了，堆块失去唯一引用 → 泄漏。长时间运行会把内存吃光。</p>
+            <div class="callout ok"><strong>修法</strong><code>unique_ptr&lt;int[]&gt;</code> 或 <code>vector&lt;int&gt;</code>，离开作用域自动释放。</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h">悬空指针 / 双重释放 <span class="pill">堆</span></div>
+          <div class="card-b">
+            <pre>int* p = new int(1);
+delete p;
+*p = 2;      // 悬空
+delete p;    // 双重释放</pre>
+            <p class="small muted" style="margin:10px 0">delete 后堆块可能已复用。再写或再 delete 都会破坏堆元数据。</p>
+            <div class="callout warn"><strong>修法</strong>delete 后立即 <code>p = nullptr</code>；更好：根本不用裸指针所有权。</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h">栈溢出 <span class="pill">栈</span></div>
+          <div class="card-b">
+            <pre>void boom() {
+  char buf[8 * 1024 * 1024]; // 太大
+  boom(); // 或无限递归
+}</pre>
+            <p class="small muted" style="margin:10px 0">栈空间有硬上限。巨型局部数组或失控递归会撞到保护页 → 崩溃。</p>
+            <div class="callout info"><strong>修法</strong>大缓冲放堆上（vector）；递归改迭代或加明确深度限制。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <div class="card-h">所有权转移示意（栈指针 → 堆对象）</div>
+        <div class="card-b">
+          <div class="svg-wrap">
+            <svg viewBox="0 0 520 140" xmlns="http://www.w3.org/2000/svg" style="max-height:160px">
+              <defs>
+                <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L6,3 L0,6 Z" fill="#3d9cf0"/>
+                </marker>
+              </defs>
+              <rect x="20" y="30" width="140" height="80" rx="6" fill="#1a2330" stroke="#2a3544"/>
+              <text x="90" y="55" text-anchor="middle" fill="#9aabbc" font-size="11" font-family="IBM Plex Sans, sans-serif">栈帧</text>
+              <rect x="40" y="65" width="100" height="28" rx="3" fill="#243040" stroke="#3d9cf0"/>
+              <text x="90" y="83" text-anchor="middle" fill="#e8eef4" font-size="12" font-family="IBM Plex Mono, monospace">unique_ptr p</text>
+              <line x1="140" y1="79" x2="300" y2="79" stroke="#3d9cf0" stroke-width="2" marker-end="url(#arrow)"/>
+              <text x="220" y="68" text-anchor="middle" fill="#6b7c8f" font-size="10" font-family="IBM Plex Sans, sans-serif">拥有 / 指向</text>
+              <rect x="310" y="30" width="180" height="80" rx="6" fill="#1a2330" stroke="#3dba8a"/>
+              <text x="400" y="55" text-anchor="middle" fill="#9aabbc" font-size="11" font-family="IBM Plex Sans, sans-serif">堆</text>
+              <rect x="330" y="65" width="140" height="28" rx="3" fill="#3dba8a" opacity="0.85"/>
+              <text x="400" y="83" text-anchor="middle" fill="#0a121a" font-size="12" font-family="IBM Plex Mono, monospace">Object</text>
+            </svg>
+          </div>
+          <p class="small muted" style="margin-top:8px"><code>p</code> 在栈上随作用域生死；它指向的 <code>Object</code> 在堆上。当 <code>p</code> 析构时，会自动 <code>delete</code> 堆对象——这就是 RAII：用栈的生命周期，管住堆的资源。</p>
+        </div>
+      </div>
+    </section>
+
+    <p class="footer-note">说明：示意图按常见用户态布局抽象（高地址栈、低地址堆）。实际地址、对齐、ASLR、调用约定因平台与 ABI 而异；教学重点是生命周期与所有权，而非精确字节布局。</p>
+  </div>
+
+  <script>
+    const STACK_STEPS = [
+      {
+        title: "程序即将启动",
+        code: "int main() {\n  foo();\n  return 0;\n}",
+        highlight: "等待进入 main()",
+        frames: [],
+        note: "进程已创建，栈空间已预留，但还没有任何栈帧。栈从高地址向低地址生长。",
+      },
+      {
+        title: "进入 main()",
+        code: "int main() {\n  foo();       // 即将调用\n  return 0;\n}",
+        highlight: "压入 main 栈帧",
+        frames: [{ name: "main()", vars: ["返回地址", "局部变量区"], active: true }],
+        note: "调用 main 时，系统把返回地址、寄存器现场等压入栈，形成第一个栈帧（stack frame）。",
+      },
+      {
+        title: "调用 foo()，压入局部变量 a",
+        code: "void foo() {\n  int a = 10;  // 栈上分配\n  bar(a);\n}",
+        highlight: "压入 foo 栈帧 · a = 10",
+        frames: [
+          { name: "main()", vars: ["返回地址"] },
+          { name: "foo()", vars: ["返回地址 → main", "int a = 10"], active: true },
+        ],
+        note: "局部变量 a 住在 foo 的栈帧里。函数返回后，这个帧整块释放，a 随之消失。",
+      },
+      {
+        title: "调用 bar(a)，再压一层",
+        code: "void bar(int x) {\n  int y = x + 1;  // y = 11\n}",
+        highlight: "压入 bar 栈帧 · x=10, y=11",
+        frames: [
+          { name: "main()", vars: ["返回地址"] },
+          { name: "foo()", vars: ["返回地址 → main", "int a = 10"] },
+          { name: "bar()", vars: ["返回地址 → foo", "int x = 10", "int y = 11"], active: true },
+        ],
+        note: "参数 x 是 a 的拷贝（按值传递）。栈顶永远是当前正在执行的函数。",
+      },
+      {
+        title: "bar 返回，弹出栈帧",
+        code: "void bar(int x) {\n  int y = x + 1;\n}  // ← 返回，帧被销毁",
+        highlight: "弹出 bar · y 不再存在",
+        frames: [
+          { name: "main()", vars: ["返回地址"] },
+          { name: "foo()", vars: ["返回地址 → main", "int a = 10"], active: true },
+        ],
+        note: "返回时 ESP/RSP 上移，bar 的帧瞬间失效。若返回 y 的地址，就会悬空——这是经典陷阱。",
+      },
+      {
+        title: "foo 返回",
+        code: "void foo() {\n  int a = 10;\n  bar(a);\n}  // ← 返回",
+        highlight: "弹出 foo · a 被销毁",
+        frames: [{ name: "main()", vars: ["返回地址"], active: true }],
+        note: "a 随 foo 帧一起消失。栈的分配/释放是 O(1) 的指针移动，极快。",
+      },
+      {
+        title: "main 返回，栈清空",
+        code: "int main() {\n  foo();\n  return 0;\n}  // ← 程序结束",
+        highlight: "弹出 main · 进程即将退出",
+        frames: [],
+        note: "所有自动存储期对象都已销毁。栈空间还给操作系统，进程结束。",
+      },
+    ];
+
+    const HEAP_STEPS = [
+      {
+        title: "栈上只有指针，堆还是空的",
+        code: "int* p = nullptr;\nint* arr = nullptr;",
+        highlight: "指针在栈，所指对象尚未分配",
+        stackVars: [
+          { name: "p", value: "nullptr" },
+          { name: "arr", value: "nullptr" },
+        ],
+        blocks: [],
+        note: "指针变量本身在栈上；它们指向的内存必须用 new / malloc 从堆里申请。",
+      },
+      {
+        title: "new int(42) —— 堆上分配一块",
+        code: "int* p = new int(42);",
+        highlight: "堆分配 4 字节 · p 保存地址",
+        stackVars: [
+          { name: "p", value: "→ 0xA100" },
+          { name: "arr", value: "nullptr" },
+        ],
+        blocks: [{ id: "a", label: "int 42", size: "4B @ 0xA100", accent: true }],
+        note: "new 向堆管理器申请内存，构造对象，返回地址。生命周期由你手动控制，与作用域无关。",
+      },
+      {
+        title: "new int[3] —— 再分配数组",
+        code: "int* arr = new int[3]{1, 2, 3};",
+        highlight: "堆再分配连续 12 字节",
+        stackVars: [
+          { name: "p", value: "→ 0xA100" },
+          { name: "arr", value: "→ 0xA200" },
+        ],
+        blocks: [
+          { id: "a", label: "int 42", size: "4B @ 0xA100" },
+          { id: "b", label: "int[3] {1,2,3}", size: "12B @ 0xA200", accent: true },
+        ],
+        note: "数组也在堆上连续存放。两次 new 的地址通常不连续，由分配器决定。",
+      },
+      {
+        title: "delete p —— 释放，留下空洞",
+        code: "delete p;\np = nullptr;  // 好实践",
+        highlight: "块 A 标记为空闲 · 勿再解引用 p",
+        stackVars: [
+          { name: "p", value: "nullptr" },
+          { name: "arr", value: "→ 0xA200" },
+        ],
+        blocks: [
+          { id: "a", label: "已释放", size: "空洞 @ 0xA100", freed: true },
+          { id: "b", label: "int[3] {1,2,3}", size: "12B @ 0xA200", accent: true },
+        ],
+        note: "delete 只释放堆块，不会自动清空指针。立刻置 nullptr 可避免悬空指针。空洞可能被后续分配复用。",
+      },
+      {
+        title: "delete[] arr —— 堆清空",
+        code: "delete[] arr;\narr = nullptr;",
+        highlight: "数组块释放 · 配对 delete[]",
+        stackVars: [
+          { name: "p", value: "nullptr" },
+          { name: "arr", value: "nullptr" },
+        ],
+        blocks: [
+          { id: "a", label: "已释放", size: "空洞", freed: true },
+          { id: "b", label: "已释放", size: "空洞", freed: true },
+        ],
+        note: "new[] 必须配 delete[]。漏删造成泄漏；错用 delete 造成未定义行为。现代 C++ 优先用 unique_ptr / vector。",
+      },
+    ];
+
+    let stackStep = 0;
+    let heapStep = 0;
+    let stackTimer = null;
+    let heapTimer = null;
+
+    function $(id) { return document.getElementById(id); }
+
+    // Tabs
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        $("panel-" + btn.dataset.tab).classList.add("active");
+        stopPlay("stack");
+        stopPlay("heap");
+      });
+    });
+
+    function renderStack() {
+      const data = STACK_STEPS[stackStep];
+      const total = STACK_STEPS.length;
+      $("stack-step-label").textContent = `步骤 ${stackStep + 1} / ${total}`;
+      $("stack-note").innerHTML = `<strong>${data.title}</strong>${data.note}`;
+      $("stack-highlight").textContent = data.highlight;
+      $("stack-code").textContent = data.code;
+      $("stack-prev").disabled = stackStep === 0;
+      $("stack-next").disabled = stackStep === total - 1;
+
+      const ordered = [...data.frames].reverse();
+      const visual = $("stack-visual");
+      if (ordered.length === 0) {
+        visual.innerHTML = `<div class="mem-empty">（空栈）</div>`;
+      } else {
+        visual.innerHTML = ordered.map((f) => `
+          <div class="frame ${f.active ? "active" : ""}">
+            <div class="frame-top">
+              <span>${f.name}</span>
+              ${f.active ? '<span class="pill on">当前帧</span>' : ""}
+            </div>
+            <div class="frame-vars">${f.vars.map((v) => `<span>${v}</span>`).join("")}</div>
+          </div>
+        `).join("");
+      }
+
+      $("stack-pills").innerHTML = STACK_STEPS.map((s, i) =>
+        `<button class="step-pill ${i === stackStep ? "active" : ""}" data-i="${i}">${i + 1}. ${s.title.replace(/[——].*$/, "").slice(0, 10)}</button>`
+      ).join("");
+      $("stack-pills").querySelectorAll(".step-pill").forEach((el) => {
+        el.addEventListener("click", () => {
+          stopPlay("stack");
+          stackStep = +el.dataset.i;
+          renderStack();
+        });
+      });
+    }
+
+    function renderHeap() {
+      const data = HEAP_STEPS[heapStep];
+      const total = HEAP_STEPS.length;
+      $("heap-step-label").textContent = `步骤 ${heapStep + 1} / ${total}`;
+      $("heap-note").innerHTML = `<strong>${data.title}</strong>${data.note}`;
+      $("heap-highlight").textContent = data.highlight;
+      $("heap-code").textContent = data.code;
+      $("heap-prev").disabled = heapStep === 0;
+      $("heap-next").disabled = heapStep === total - 1;
+
+      $("heap-ptrs").innerHTML = data.stackVars.map((v) => `
+        <div class="ptr-row"><code>${v.name}</code><span class="small muted">${v.value}</span></div>
+      `).join("");
+
+      const visual = $("heap-visual");
+      if (data.blocks.length === 0) {
+        visual.innerHTML = `<div class="mem-empty">（堆空闲）</div>`;
+      } else {
+        visual.innerHTML = data.blocks.map((b) => `
+          <div class="heap-block ${b.freed ? "freed" : ""} ${b.accent ? "accent" : ""}">
+            <strong>${b.label}</strong>
+            <span class="small muted">${b.size}</span>
+          </div>
+        `).join("");
+      }
+    }
+
+    function stopPlay(kind) {
+      if (kind === "stack" && stackTimer) {
+        clearInterval(stackTimer);
+        stackTimer = null;
+        $("stack-play").textContent = "自动播放";
+      }
+      if (kind === "heap" && heapTimer) {
+        clearInterval(heapTimer);
+        heapTimer = null;
+        $("heap-play").textContent = "自动播放";
+      }
+    }
+
+    $("stack-prev").onclick = () => { stopPlay("stack"); stackStep = Math.max(0, stackStep - 1); renderStack(); };
+    $("stack-next").onclick = () => { stopPlay("stack"); stackStep = Math.min(STACK_STEPS.length - 1, stackStep + 1); renderStack(); };
+    $("stack-reset").onclick = () => { stopPlay("stack"); stackStep = 0; renderStack(); };
+    $("stack-play").onclick = () => {
+      if (stackTimer) { stopPlay("stack"); return; }
+      $("stack-play").textContent = "停止";
+      if (stackStep >= STACK_STEPS.length - 1) stackStep = 0;
+      renderStack();
+      stackTimer = setInterval(() => {
+        if (stackStep >= STACK_STEPS.length - 1) { stopPlay("stack"); return; }
+        stackStep += 1;
+        renderStack();
+      }, 1600);
+    };
+
+    $("heap-prev").onclick = () => { stopPlay("heap"); heapStep = Math.max(0, heapStep - 1); renderHeap(); };
+    $("heap-next").onclick = () => { stopPlay("heap"); heapStep = Math.min(HEAP_STEPS.length - 1, heapStep + 1); renderHeap(); };
+    $("heap-reset").onclick = () => { stopPlay("heap"); heapStep = 0; renderHeap(); };
+    $("heap-play").onclick = () => {
+      if (heapTimer) { stopPlay("heap"); return; }
+      $("heap-play").textContent = "停止";
+      if (heapStep >= HEAP_STEPS.length - 1) heapStep = 0;
+      renderHeap();
+      heapTimer = setInterval(() => {
+        if (heapStep >= HEAP_STEPS.length - 1) { stopPlay("heap"); return; }
+        heapStep += 1;
+        renderHeap();
+      }, 1600);
+    };
+
+    renderStack();
+    renderHeap();
+  </script>
+</body>
+</html>
