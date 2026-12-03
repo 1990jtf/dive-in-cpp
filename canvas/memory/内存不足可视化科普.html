@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>内存不足可视化科普 · Heap / Stack 与 32 位 vs 64 位</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+
+      :root{
+        --bg:#f4f6f8;
+        --surface:#ffffff;
+        --surface-2:#eef1f4;
+        --ink:#17222e;
+        --ink-2:#4a5a6a;
+        --ink-3:#7c8b9a;
+        --line:#d7dee5;
+        --heap:#0e7c6b;
+        --heap-soft:#d9f0ea;
+        --stack:#d2543a;
+        --stack-soft:#fbe7e1;
+        --mmap:#3f6ea5;
+        --mmap-soft:#e0eaf5;
+        --kernel:#8a97a5;
+        --kernel-soft:#e6eaee;
+        --free-line:#9db2a4;
+        --warn:#b3261e;
+        --warn-bg:#fdeceb;
+        --ok:#0e7c6b;
+        --ok-bg:#e2f3ee;
+        --accent:#0e7c6b;
+        --code-bg:#101c28;
+        --code-ink:#cfe3d8;
+        --shadow:0 10px 28px rgba(23,34,46,.08);
+      }
+      @media (prefers-color-scheme: dark){
+        :root{
+          --bg:#0d141b;
+          --surface:#16212c;
+          --surface-2:#1c2a38;
+          --ink:#e8eef3;
+          --ink-2:#a9bac8;
+          --ink-3:#71838f;
+          --line:#2b3c4c;
+          --heap:#2fbf9f;
+          --heap-soft:#123c34;
+          --stack:#f07a5c;
+          --stack-soft:#472419;
+          --mmap:#6f9fd8;
+          --mmap-soft:#1d3350;
+          --kernel:#7e8fa0;
+          --kernel-soft:#26313d;
+          --free-line:#4d6a5c;
+          --warn:#ff9d94;
+          --warn-bg:#47201d;
+          --ok:#4fd3b3;
+          --ok-bg:#123c34;
+          --accent:#2fbf9f;
+          --code-bg:#0a1118;
+          --code-ink:#cfe3d8;
+          --shadow:0 10px 28px rgba(0,0,0,.35);
+        }
+      }
+      :root[data-theme="light"]{
+        --bg:#f4f6f8; --surface:#ffffff; --surface-2:#eef1f4;
+        --ink:#17222e; --ink-2:#4a5a6a; --ink-3:#7c8b9a; --line:#d7dee5;
+        --heap:#0e7c6b; --heap-soft:#d9f0ea;
+        --stack:#d2543a; --stack-soft:#fbe7e1;
+        --mmap:#3f6ea5; --mmap-soft:#e0eaf5;
+        --kernel:#8a97a5; --kernel-soft:#e6eaee; --free-line:#9db2a4;
+        --warn:#b3261e; --warn-bg:#fdeceb; --ok:#0e7c6b; --ok-bg:#e2f3ee; --accent:#0e7c6b;
+        --code-bg:#101c28; --code-ink:#cfe3d8;
+        --shadow:0 10px 28px rgba(23,34,46,.08);
+      }
+      :root[data-theme="dark"]{
+        --bg:#0d141b; --surface:#16212c; --surface-2:#1c2a38;
+        --ink:#e8eef3; --ink-2:#a9bac8; --ink-3:#71838f; --line:#2b3c4c;
+        --heap:#2fbf9f; --heap-soft:#123c34;
+        --stack:#f07a5c; --stack-soft:#472419;
+        --mmap:#6f9fd8; --mmap-soft:#1d3350;
+        --kernel:#7e8fa0; --kernel-soft:#26313d; --free-line:#4d6a5c;
+        --warn:#ff9d94; --warn-bg:#47201d; --ok:#4fd3b3; --ok-bg:#123c34; --accent:#2fbf9f;
+        --code-bg:#0a1118; --code-ink:#cfe3d8;
+        --shadow:0 10px 28px rgba(0,0,0,.35);
+      }
+
+      *{ box-sizing:border-box; }
+      html{ scroll-behavior:smooth; }
+      @media (prefers-reduced-motion: reduce){ html{ scroll-behavior:auto; } }
+      body{
+        margin:0; background:var(--bg); color:var(--ink);
+        font-family:"Noto Sans SC",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+        line-height:1.75; font-size:16px;
+        -webkit-font-smoothing:antialiased;
+      }
+      .mono{ font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace; }
+      .wrap{ max-width:980px; margin:0 auto; padding:0 20px 72px; }
+
+      /* ---------- header ---------- */
+      header.top{
+        position:sticky; top:0; z-index:20;
+        background:color-mix(in srgb, var(--bg) 88%, transparent);
+        backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+        border-bottom:1px solid var(--line);
+      }
+      .top-in{
+        max-width:980px; margin:0 auto; padding:10px 20px;
+        display:flex; align-items:center; justify-content:space-between; gap:12px;
+      }
+      .top-in .brand{ font-size:13px; font-weight:700; letter-spacing:.04em; color:var(--ink-2); }
+      .top-in .brand b{ color:var(--ink); }
+      #themeBtn{
+        display:inline-flex; align-items:center; gap:8px;
+        min-height:40px; padding:8px 14px;
+        border:1px solid var(--line); border-radius:999px;
+        background:var(--surface); color:var(--ink);
+        font:inherit; font-size:13.5px; font-weight:700; cursor:pointer;
+      }
+      #themeBtn:hover{ border-color:var(--ink-3); }
+      #themeBtn svg{ width:17px; height:17px; flex:none; }
+      #themeBtn .icon-sun{ display:none; }
+      :root[data-theme="dark"] #themeBtn .icon-sun{ display:block; }
+      :root[data-theme="dark"] #themeBtn .icon-moon{ display:none; }
+      @media (prefers-color-scheme: dark){
+        :root:not([data-theme]) #themeBtn .icon-sun{ display:block; }
+        :root:not([data-theme]) #themeBtn .icon-moon{ display:none; }
+      }
+
+      /* ---------- hero ---------- */
+      .hero{ padding:44px 0 8px; }
+      .hero h1{
+        margin:0 0 14px; font-size:clamp(28px,5.4vw,42px);
+        font-weight:900; line-height:1.25; letter-spacing:-.01em;
+      }
+      .hero p.lede{ margin:0; font-size:clamp(16px,2.6vw,18.5px); color:var(--ink-2); max-width:44em; }
+      .hero p.lede b{ color:var(--ink); }
+      .takeaway{
+        margin-top:22px; padding:16px 18px;
+        background:var(--surface); border:1px solid var(--line); border-radius:10px;
+        box-shadow:var(--shadow);
+        display:flex; gap:14px; align-items:flex-start;
+      }
+      .takeaway .mark{
+        flex:none; width:34px; height:34px; border-radius:8px;
+        background:var(--ok-bg); color:var(--ok);
+        display:flex; align-items:center; justify-content:center;
+      }
+      .takeaway .mark svg{ width:19px; height:19px; }
+      .takeaway p{ margin:0; font-size:15.5px; }
+      .takeaway p b{ color:var(--accent); }
+
+      /* ---------- sections ---------- */
+      section{ margin-top:56px; }
+      .sec-head{ display:flex; align-items:baseline; gap:14px; margin-bottom:8px; }
+      .sec-no{
+        font-family:"JetBrains Mono",monospace; font-size:13px; font-weight:700;
+        color:var(--accent); border:1.5px solid var(--accent); border-radius:6px;
+        padding:1px 8px; flex:none; transform:translateY(-2px);
+      }
+      h2{ margin:0; font-size:clamp(22px,4vw,28px); font-weight:900; line-height:1.35; }
+      .sec-sub{ margin:6px 0 22px; color:var(--ink-2); max-width:46em; }
+      .sec-sub b{ color:var(--ink); }
+
+      .panel{
+        background:var(--surface); border:1px solid var(--line); border-radius:12px;
+        box-shadow:var(--shadow); padding:22px;
+      }
+
+      /* ---------- controls ---------- */
+      .controls{ display:flex; flex-wrap:wrap; gap:14px 22px; align-items:center; margin-bottom:20px; }
+      .seg{ display:inline-flex; border:1px solid var(--line); border-radius:9px; overflow:hidden; }
+      .seg button{
+        border:0; background:var(--surface); color:var(--ink-2);
+        font:inherit; font-size:14px; font-weight:700; cursor:pointer;
+        padding:8px 16px; min-height:42px;
+      }
+      .seg button + button{ border-left:1px solid var(--line); }
+      .seg button[aria-pressed="true"]{ background:var(--ink); color:var(--bg); }
+      .play-btn{
+        display:inline-flex; align-items:center; gap:8px;
+        border:1px solid var(--line); border-radius:9px; background:var(--surface-2);
+        color:var(--ink); font:inherit; font-size:14px; font-weight:700;
+        padding:8px 16px; min-height:42px; cursor:pointer;
+      }
+      .play-btn svg{ width:14px; height:14px; }
+      .slider-row{ display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+      .slider-row label{ font-size:14px; font-weight:700; white-space:nowrap; }
+      input[type="range"]{
+        -webkit-appearance:none; appearance:none;
+        flex:1 1 220px; height:44px; background:transparent; cursor:pointer; margin:0;
+      }
+      input[type="range"]::-webkit-slider-runnable-track{ height:6px; border-radius:3px; background:var(--line); }
+      input[type="range"]::-webkit-slider-thumb{
+        -webkit-appearance:none; appearance:none;
+        width:26px; height:26px; border-radius:50%; margin-top:-10px;
+        background:var(--accent); border:3px solid var(--surface);
+        box-shadow:0 1px 6px rgba(0,0,0,.3);
+      }
+      input[type="range"]::-moz-range-track{ height:6px; border-radius:3px; background:var(--line); }
+      input[type="range"]::-moz-range-thumb{
+        width:20px; height:20px; border-radius:50%;
+        background:var(--accent); border:3px solid var(--surface);
+        box-shadow:0 1px 6px rgba(0,0,0,.3);
+      }
+      .slider-val{ font-family:"JetBrains Mono",monospace; font-size:14px; font-weight:700; min-width:3.2em; text-align:right; }
+
+      /* ---------- memory bar layout ---------- */
+      .lab{ display:grid; grid-template-columns:minmax(240px,340px) 1fr; gap:28px; align-items:start; }
+      @media (max-width:720px){ .lab{ grid-template-columns:1fr; } }
+
+      .bar-wrap{ display:flex; gap:10px; }
+      .addrs{
+        display:flex; flex-direction:column; justify-content:space-between;
+        font-family:"JetBrains Mono",monospace; font-size:11px; color:var(--ink-3);
+        text-align:right; padding:2px 0; white-space:nowrap;
+      }
+      .membar{
+        flex:1; height:480px; border:2px solid var(--ink-2); border-radius:8px;
+        overflow:hidden; display:flex; flex-direction:column; background:var(--surface-2);
+      }
+      @media (max-width:720px){ .membar{ height:420px; } }
+      .seg-block{
+        position:relative; overflow:hidden; min-height:0;
+        display:flex; align-items:center; justify-content:center; text-align:center;
+        transition:height .18s ease-out;
+        border-bottom:1px dashed color-mix(in srgb, var(--ink) 18%, transparent);
+      }
+      .seg-block:last-child{ border-bottom:0; }
+      .seg-block .seg-label{ font-size:13px; font-weight:700; line-height:1.45; padding:2px 6px; }
+      .seg-block .seg-label small{ display:block; font-weight:400; font-size:11.5px; opacity:.85; }
+      .seg-kernel{ background:var(--kernel-soft); color:var(--ink-2); }
+      .seg-stack{ background:var(--stack); color:#fff; }
+      .seg-mmap{ background:var(--mmap); color:#fff; }
+      .seg-heap{ background:var(--heap); color:#fff; }
+      .seg-text{ background:var(--kernel-soft); color:var(--ink-2); }
+      .seg-free{
+        background:
+          repeating-linear-gradient(45deg, transparent 0 10px, color-mix(in srgb, var(--free-line) 16%, transparent) 10px 20px);
+        color:var(--ink-2);
+      }
+      .seg-free .seg-label{ font-weight:500; color:var(--ink-2); }
+      .seg-collide{ background:var(--warn); color:#fff; }
+      .grow-arrow{ font-family:"JetBrains Mono",monospace; font-weight:700; }
+
+      .readout{ display:grid; gap:10px; }
+      .stat{
+        border:1px solid var(--line); border-radius:9px; padding:10px 14px;
+        display:flex; align-items:baseline; justify-content:space-between; gap:10px;
+        background:var(--surface);
+      }
+      .stat .k{ font-size:13.5px; font-weight:700; color:var(--ink-2); display:flex; align-items:center; gap:8px; }
+      .dot{ width:10px; height:10px; border-radius:3px; flex:none; align-self:center; }
+      .stat .v{ font-family:"JetBrains Mono",monospace; font-size:16px; font-weight:700; }
+      .status{
+        border-radius:9px; padding:13px 16px; font-size:15px; font-weight:700;
+        background:var(--ok-bg); color:var(--ok); border:1px solid transparent;
+      }
+      .status.bad{ background:var(--warn-bg); color:var(--warn); }
+      .status p{ margin:4px 0 0; font-weight:400; font-size:13.5px; line-height:1.6; }
+      .note{ font-size:13.5px; color:var(--ink-2); margin:14px 0 0; }
+      .note b{ color:var(--ink); }
+
+      /* ---------- 64-bit ---------- */
+      .scale-chart{ margin:4px 0 20px; display:grid; gap:12px; }
+      .scale-row{ display:grid; grid-template-columns:118px 1fr auto; gap:12px; align-items:center; }
+      @media (max-width:560px){ .scale-row{ grid-template-columns:86px 1fr auto; } }
+      .scale-row .nm{ font-size:13.5px; font-weight:700; }
+      .scale-row .nm small{ display:block; font-weight:400; color:var(--ink-3); font-size:11.5px; }
+      .track{ height:22px; background:var(--surface-2); border-radius:5px; position:relative; }
+      .fill{ position:absolute; inset:0 auto 0 0; border-radius:5px; }
+      .scale-row .amt{ font-family:"JetBrains Mono",monospace; font-size:13.5px; font-weight:700; white-space:nowrap; }
+      .bar64{
+        flex:1; height:480px; border:2px solid var(--ink-2); border-radius:8px; overflow:hidden;
+        display:flex; flex-direction:column; background:var(--surface-2);
+      }
+      @media (max-width:720px){ .bar64{ height:420px; } }
+      .seg-unmapped{
+        flex:1; display:flex; align-items:center; justify-content:center; text-align:center;
+        background:
+          repeating-linear-gradient(45deg, transparent 0 14px, color-mix(in srgb, var(--free-line) 12%, transparent) 14px 28px);
+        color:var(--ink-2); padding:16px;
+      }
+      .seg-unmapped .big{ font-size:clamp(19px,3.4vw,25px); font-weight:900; color:var(--ink); display:block; margin-bottom:6px; }
+      .seg-thin{ flex:none; display:flex; align-items:center; justify-content:center; color:#fff; font-size:12px; font-weight:700; overflow:hidden; white-space:nowrap; }
+      .myth{
+        margin-top:20px; border:1px solid var(--line); border-left:5px solid var(--stack);
+        border-radius:8px; padding:14px 18px; background:var(--surface);
+      }
+      .myth p{ margin:0; font-size:15px; }
+      .myth .wrong{ color:var(--stack); font-weight:700; text-decoration:line-through; text-decoration-thickness:2px; }
+      .myth .right{ color:var(--accent); font-weight:700; }
+
+      /* ---------- OOM reasons ---------- */
+      .grid{ display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+      @media (max-width:720px){ .grid{ grid-template-columns:1fr; } }
+      .card{
+        background:var(--surface); border:1px solid var(--line); border-radius:12px;
+        box-shadow:var(--shadow); padding:20px; display:flex; flex-direction:column; gap:10px;
+      }
+      .card h3{ margin:0; font-size:17.5px; font-weight:900; display:flex; align-items:center; gap:10px; }
+      .card h3 .n{
+        font-family:"JetBrains Mono",monospace; font-size:12px; font-weight:700;
+        width:24px; height:24px; flex:none; border-radius:6px;
+        background:var(--ink); color:var(--bg);
+        display:inline-flex; align-items:center; justify-content:center;
+      }
+      .card p{ margin:0; font-size:14.5px; color:var(--ink-2); }
+      .card p b{ color:var(--ink); }
+      .card figure{ margin:2px 0; }
+      .card figcaption{ font-size:12px; color:var(--ink-3); margin-top:5px; text-align:center; }
+      .card svg{ width:100%; height:auto; display:block; }
+      .err{
+        margin-top:auto; background:var(--code-bg); color:var(--code-ink);
+        border-radius:7px; padding:9px 12px;
+        font-family:"JetBrains Mono",monospace; font-size:12.5px; line-height:1.6;
+        overflow-wrap:anywhere;
+      }
+      .err .prompt{ opacity:.55; }
+
+      /* ---------- summary table ---------- */
+      .cmp{ width:100%; border-collapse:collapse; background:var(--surface);
+        border:1px solid var(--line); border-radius:12px; overflow:hidden; box-shadow:var(--shadow); }
+      .cmp th,.cmp td{ padding:13px 16px; text-align:left; font-size:14.5px; vertical-align:top; }
+      .cmp thead th{ background:var(--surface-2); font-size:15px; }
+      .cmp tbody th{ font-weight:700; color:var(--ink-2); white-space:nowrap; width:9.5em; }
+      .cmp tbody tr + tr th,.cmp tbody tr + tr td{ border-top:1px solid var(--line); }
+      .cmp td b{ font-weight:900; }
+      @media (max-width:560px){
+        .cmp th,.cmp td{ padding:11px 10px; font-size:13px; }
+        .cmp tbody th{ width:6.5em; white-space:normal; }
+      }
+      footer{ margin-top:56px; border-top:1px solid var(--line); padding-top:18px; color:var(--ink-3); font-size:13px; }
+      footer p{ margin:0 0 6px; }
+      @media (prefers-reduced-motion: reduce){
+        .seg-block{ transition:none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="top-in">
+        <div class="brand">科普 · <b>内存不足是怎么回事</b></div>
+        <button id="themeBtn" type="button" aria-label="切换浅色 / 深色主题">
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <span id="themeLabel">深色</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="wrap">
+      <div class="hero">
+        <h1>内存不足，到底是「没地方放」还是「没内存可用」？</h1>
+        <p class="lede">教科书里有个经典画面：<b>Heap（堆）从低地址向上长，Stack（栈）从高地址向下长，长到碰头就内存不足</b>。这个画面在 32 位时代基本成立，到了 64 位却几乎不再发生——但 64 位程序照样会报内存不足。这一页用两张可以拖着玩的图，加一组图解卡片，把这件事讲清楚。</p>
+        <div class="takeaway">
+          <div class="mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+          </div>
+          <p>一句话结论：<b>64 位不是没有内存不足了，而是「堆栈相撞导致内存不足」这一个原因基本消失了</b>；内存不足改由物理内存、系统限制等其他原因触发。下面逐个看。</p>
+        </div>
+      </div>
+
+      <!-- ============ 01 · 32 位 ============ -->
+      <section aria-labelledby="h32">
+        <div class="sec-head"><span class="sec-no">01</span><h2 id="h32">32 位：4GB 的小房间，堆和栈相向而行</h2></div>
+        <p class="sec-sub">32 位地址总共只有 <b>2³² = 4GB</b> 的虚拟地址空间，还要分一块给内核：Linux 常见划分是用户态 <b>3GB</b>、内核 1GB；Windows 默认是用户态 <b>2GB</b>、内核 2GB。程序能用的就这么多，Heap 向上长、Stack 向下长，中间还夹着 mmap 区和共享库。<b>拖动下面的滑块</b>，让程序不断申请内存，看它们怎么碰头。</p>
+
+        <div class="panel">
+          <div class="controls">
+            <div class="seg" role="group" aria-label="选择操作系统划分">
+              <button type="button" id="osLinux" aria-pressed="true">Linux · 用户态 3GB</button>
+              <button type="button" id="osWin" aria-pressed="false">Windows · 用户态 2GB</button>
+            </div>
+            <button class="play-btn" type="button" id="playBtn">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>
+              <span>自动演示长到碰头</span>
+            </button>
+          </div>
+
+          <div class="lab">
+            <div class="bar-wrap" aria-hidden="true">
+              <div class="addrs">
+                <span>0xFFFFFFFF<br />4GB</span>
+                <span id="addrBoundary">0xC0000000<br />3GB</span>
+                <span>0x00000000<br />0</span>
+              </div>
+              <div class="membar" id="bar32">
+                <div class="seg-block seg-kernel" id="segKernel"><span class="seg-label">内核空间<small id="kernelSize">1.0 GB</small></span></div>
+                <div class="seg-block seg-stack" id="segStack"><span class="seg-label">Stack 栈 <span class="grow-arrow">↓ 向下长</span><small id="stackSize">0.10 GB</small></span></div>
+                <div class="seg-block seg-mmap" id="segMmap"><span class="seg-label">mmap 区 / 共享库<small>0.40 GB · 映射文件、.so / .dll</small></span></div>
+                <div class="seg-block seg-free" id="segFree"><span class="seg-label">剩余空闲地址<small id="freeSize">2.00 GB</small></span></div>
+                <div class="seg-block seg-collide" id="segCollide" style="display:none"><span class="seg-label">碰头了！没有连续地址可用</span></div>
+                <div class="seg-block seg-heap" id="segHeap"><span class="seg-label">Heap 堆 <span class="grow-arrow">↑ 向上长</span><small id="heapSize">0.20 GB</small></span></div>
+                <div class="seg-block seg-text" id="segText"><span class="seg-label">程序本身<small>代码段 / 数据段 · 0.30 GB</small></span></div>
+              </div>
+            </div>
+
+            <div>
+              <div class="slider-row">
+                <label for="grow32">程序申请内存</label>
+                <input type="range" id="grow32" min="0" max="100" step="1" value="18" />
+                <span class="slider-val" id="grow32Val">18%</span>
+              </div>
+              <div class="readout" style="margin-top:16px">
+                <div class="stat"><span class="k"><span class="dot" style="background:var(--heap)"></span>Heap 已用</span><span class="v" id="roHeap">0.49 GB</span></div>
+                <div class="stat"><span class="k"><span class="dot" style="background:var(--stack)"></span>Stack 已用</span><span class="v" id="roStack">0.26 GB</span></div>
+                <div class="stat"><span class="k"><span class="dot" style="background:var(--mmap)"></span>mmap / 共享库</span><span class="v">0.40 GB</span></div>
+                <div class="stat"><span class="k"><span class="dot" style="background:var(--free-line)"></span>还剩空闲地址</span><span class="v" id="roFree">1.55 GB</span></div>
+                <div class="status" id="status32">
+                  运行正常
+                  <p id="status32Sub">空闲地址还很充裕，Heap 和 Stack 各长各的，互不干扰。</p>
+                </div>
+              </div>
+              <p class="note">注意：现实中不一定是字面意义的「两个指针碰到一起」。中间隔着 mmap 区，Heap 先撞上它同样分配失败；也可能<b>先因为碎片找不到一整块连续地址</b>，或者<b>物理内存先耗尽</b>——地址空间见底只是 32 位最典型的死法。切换到 Windows 划分试试：用户态只剩 2GB，碰头来得明显更早。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 02 · 64 位 ============ -->
+      <section aria-labelledby="h64">
+        <div class="sec-head"><span class="sec-no">02</span><h2 id="h64">64 位：同样的增长量，在 128TB 里几乎看不见</h2></div>
+        <p class="sec-sub">x86-64 目前实际使用 <b>48 位寻址</b>，虚拟地址空间是 <b>2⁴⁸ = 256TB</b>，其中 Linux 用户态约占一半，即 <b>128TB</b>。和 32 位的 4GB 比，整整大了 <b>65,536 倍</b>。先看这张对数刻度对比图——注意横轴是对数刻度，不然 4GB 那根条会短到看不见。</p>
+
+        <div class="panel">
+          <div class="scale-chart" role="img" aria-label="地址空间大小对比（对数刻度）：32 位总空间 4GB，64 位用户态 128TB，64 位总空间 256TB">
+            <div class="scale-row">
+              <div class="nm">32 位总空间<small>2³²</small></div>
+              <div class="track"><div class="fill" style="width:6%;background:var(--stack)"></div></div>
+              <div class="amt">4 GB</div>
+            </div>
+            <div class="scale-row">
+              <div class="nm">64 位用户态<small>2⁴⁷ · Linux</small></div>
+              <div class="track"><div class="fill" style="width:94%;background:var(--heap)"></div></div>
+              <div class="amt">128 TB</div>
+            </div>
+            <div class="scale-row">
+              <div class="nm">64 位总空间<small>2⁴⁸</small></div>
+              <div class="track"><div class="fill" style="width:100%;background:var(--mmap)"></div></div>
+              <div class="amt">256 TB</div>
+            </div>
+          </div>
+          <p class="note" style="margin:0 0 22px">换算一下：128TB 是 4GB 的 <b>32,768 倍</b>，256TB 是 <b>65,536 倍</b>。一个程序就算用掉几十 GB，在 128TB 里也只是零头。</p>
+
+          <div class="slider-row" style="margin-bottom:18px">
+            <label for="grow64">往 64 位进程里放入数据</label>
+            <input type="range" id="grow64" min="0" max="10" step="1" value="2" />
+            <span class="slider-val" id="grow64Val">4 GB</span>
+          </div>
+
+          <div class="lab">
+            <div class="bar-wrap" aria-hidden="true">
+              <div class="addrs">
+                <span>用户态顶部<br />128TB</span>
+                <span>用户态底部<br />0</span>
+              </div>
+              <div class="bar64">
+                <div class="seg-thin" id="thinStack" style="background:var(--stack);height:4px"></div>
+                <div class="seg-unmapped">
+                  <div>
+                    <span class="big">未映射的空闲地址</span>
+                    约 128TB 里几乎全是它<br />Heap 和 Stack 之间隔着的就是这片空地
+                  </div>
+                </div>
+                <div class="seg-thin" id="thinHeap" style="background:var(--heap);height:4px"></div>
+              </div>
+            </div>
+            <div>
+              <div class="readout">
+                <div class="stat"><span class="k">放入的数据量</span><span class="v" id="ro64Amt">4 GB</span></div>
+                <div class="stat"><span class="k">占用户态空间</span><span class="v" id="ro64Pct">0.0031%</span></div>
+                <div class="stat"><span class="k">离「碰头」还差</span><span class="v" id="ro64Left">≈128 TB</span></div>
+                <div class="status">
+                  远远碰不到头
+                  <p>把滑块拉满到 1TB，也只占用户态的 0.78%。正常程序根本长不到让堆栈相撞——这个机制在 64 位上基本消失了。图上下两条细线就是 Heap 和 Stack，已经按比例画到最细，再细就看不见了。</p>
+                </div>
+              </div>
+              <div class="myth">
+                <p>一个常见误解：中间这片空地是专门设的<span class="wrong">「隔离带」</span>。并不是——它<span class="right">只是大片还没有被映射、没有被用到的空闲虚拟地址</span>，没人专门隔离什么，只是空间大到用不完而已。另外「近乎无限」也是修辞：256TB 依然是有限的。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 03 · 64 位为什么还会 OOM ============ -->
+      <section aria-labelledby="hoom">
+        <div class="sec-head"><span class="sec-no">03</span><h2 id="hoom">那 64 位为什么还会内存不足？</h2></div>
+        <p class="sec-sub">因为地址空间大 ≠ 内存大。<b>虚拟地址只是「门牌号」，真正放数据的物理内存（RAM）和 swap 还是那么多</b>，而且系统还会在更低的地方设上限。64 位时代的内存不足，主要来自下面四种原因：</p>
+
+        <div class="grid">
+          <article class="card">
+            <h3><span class="n">1</span>物理内存 + swap 耗尽</h3>
+            <figure>
+              <svg viewBox="0 0 320 92" role="img" aria-label="物理内存和 swap 都被占满的示意条">
+                <text x="0" y="14" font-size="11" fill="var(--ink-2)">物理内存 RAM</text>
+                <rect x="0" y="20" width="320" height="18" rx="4" fill="var(--surface-2)" stroke="var(--line)"/>
+                <rect x="0" y="20" width="320" height="18" rx="4" fill="var(--stack)"/>
+                <text x="308" y="33" font-size="11" font-weight="700" fill="#fff" text-anchor="end">100% 满</text>
+                <text x="0" y="60" font-size="11" fill="var(--ink-2)">Swap 交换空间</text>
+                <rect x="0" y="66" width="320" height="18" rx="4" fill="var(--surface-2)" stroke="var(--line)"/>
+                <rect x="0" y="66" width="298" height="18" rx="4" fill="var(--mmap)"/>
+                <text x="286" y="79" font-size="11" font-weight="700" fill="#fff" text-anchor="end">93%</text>
+              </svg>
+              <figcaption>地址再多，背后的 RAM 和 swap 是有限的</figcaption>
+            </figure>
+            <p>程序申请的虚拟地址最终要落到物理内存上。所有进程把 <b>RAM 用完、swap 也用完</b>时，新申请只能失败；Linux 还会启动 <b>OOM Killer</b>，直接杀掉一个进程腾地方——这就是服务器上进程「莫名被杀」最常见的原因。</p>
+            <div class="err"><span class="prompt">$ </span>dmesg | grep -i "out of memory"<br />Out of memory: Killed process 1234 (java)</div>
+          </article>
+
+          <article class="card">
+            <h3><span class="n">2</span>内存泄漏</h3>
+            <figure>
+              <svg viewBox="0 0 320 92" role="img" aria-label="内存泄漏曲线：占用只涨不落，最终顶到上限">
+                <line x1="8" y1="10" x2="312" y2="10" stroke="var(--stack)" stroke-width="1.6" stroke-dasharray="5 4"/>
+                <text x="312" y="24" font-size="11" fill="var(--stack)" text-anchor="end">物理内存上限</text>
+                <polyline points="8,78 50,72 92,74 134,62 176,64 218,48 260,50 300,16" fill="none" stroke="var(--heap)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+                <circle cx="300" cy="16" r="4.5" fill="var(--stack)"/>
+                <text x="8" y="90" font-size="11" fill="var(--ink-3)">时间 →（申请了却从不释放，占用只涨不落）</text>
+              </svg>
+              <figcaption>泄漏不需要地址空间见底，物理内存先被吃光</figcaption>
+            </figure>
+            <p>代码不断申请内存却不释放（缓存只进不出、监听器只注册不注销……），占用随运行时间<b>单调上涨</b>。跑几小时没事、跑几天崩掉的程序多半是它。空间再大也扛不住无止境地涨——先耗尽的还是物理内存。</p>
+            <div class="err"><span class="prompt">$ </span>ps aux --sort=-%mem | head<br />java&nbsp;&nbsp;… %MEM 87.3 …（昨天还是 12%）</div>
+          </article>
+
+          <article class="card">
+            <h3><span class="n">3</span>cgroup / ulimit 限制</h3>
+            <figure>
+              <svg viewBox="0 0 320 92" role="img" aria-label="容器内存上限示意：宿主机还有大量空闲，进程却先撞到自己的上限">
+                <rect x="8" y="8" width="304" height="76" rx="6" fill="none" stroke="var(--ink-3)" stroke-width="1.6" stroke-dasharray="6 4"/>
+                <text x="16" y="24" font-size="11" fill="var(--ink-3)">宿主机内存（还很空）</text>
+                <rect x="88" y="34" width="144" height="42" rx="5" fill="var(--heap-soft)" stroke="var(--heap)" stroke-width="1.6"/>
+                <rect x="88" y="48" width="144" height="28" rx="5" fill="var(--heap)"/>
+                <text x="160" y="42" font-size="11" font-weight="700" fill="var(--ink)" text-anchor="middle">容器上限 512MB</text>
+                <text x="160" y="66" font-size="11" font-weight="700" fill="#fff" text-anchor="end" dx="-6">已撞顶</text>
+              </svg>
+              <figcaption>机器还有内存，「你的额度」先用完了</figcaption>
+            </figure>
+            <p>容器和系统会给每个进程单独划额度：Docker / Kubernetes 的 <b>cgroup 内存上限</b>、shell 的 <b>ulimit -v / -m</b> 等。进程撞到自己的额度就会被杀或分配失败，<b>哪怕整台机器还空着大半内存</b>。容器里报 OOM，先查这里。</p>
+            <div class="err">Exit Code 137 · OOMKilled<br /><span class="prompt"># </span>cat /sys/fs/cgroup/memory.max</div>
+          </article>
+
+          <article class="card">
+            <h3><span class="n">4</span>地址空间碎片</h3>
+            <figure>
+              <svg viewBox="0 0 320 92" role="img" aria-label="碎片示意：空闲总量足够，但没有一整块连续空间放下大申请">
+                <g>
+                  <rect x="4" y="16" width="52" height="26" rx="4" fill="var(--heap)"/>
+                  <rect x="62" y="16" width="26" height="26" rx="4" fill="var(--surface-2)" stroke="var(--line)"/>
+                  <rect x="94" y="16" width="44" height="26" rx="4" fill="var(--mmap)"/>
+                  <rect x="144" y="16" width="20" height="26" rx="4" fill="var(--surface-2)" stroke="var(--line)"/>
+                  <rect x="170" y="16" width="58" height="26" rx="4" fill="var(--heap)"/>
+                  <rect x="234" y="16" width="30" height="26" rx="4" fill="var(--surface-2)" stroke="var(--line)"/>
+                  <rect x="270" y="16" width="46" height="26" rx="4" fill="var(--mmap)"/>
+                </g>
+                <rect x="62" y="56" width="254" height="22" rx="4" fill="none" stroke="var(--stack)" stroke-width="2" stroke-dasharray="6 4"/>
+                <text x="316" y="71" font-size="11" fill="var(--stack)" text-anchor="end">想申请一整块大的 → 任何一个空洞都放不下</text>
+              </svg>
+              <figcaption>空闲总量够，但没有一整块连续的</figcaption>
+            </figure>
+            <p>反复申请、释放不同大小的内存后，空闲空间被切成许多小洞。总量明明够，<b>却找不到一整块连续地址</b>放下一次大申请，于是分配失败。32 位上最常见（空间小、更容易碎），64 位上少见得多，但长期运行的进程仍可能遇到。</p>
+            <div class="err"><span class="prompt">&gt; </span>malloc(256MB) → NULL<br /><span class="prompt">&gt; </span>空闲总量明明还有 900MB</div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ============ 04 · 对照表 ============ -->
+      <section aria-labelledby="hsum">
+        <div class="sec-head"><span class="sec-no">04</span><h2 id="hsum">一张表对照</h2></div>
+        <p class="sec-sub">把两代放在一起，差别就一目了然了：</p>
+        <table class="cmp">
+          <thead>
+            <tr><th scope="col">对比项</th><th scope="col">32 位</th><th scope="col">64 位（x86-64）</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">地址宽度</th><td>32 位</td><td>48 位寻址</td></tr>
+            <tr><th scope="row">虚拟地址空间</th><td><b>4 GB</b></td><td><b>256 TB</b>（4GB 的 65,536 倍）</td></tr>
+            <tr><th scope="row">用户态可用</th><td>2 GB（Windows）/ 3 GB（Linux）</td><td>约 <b>128 TB</b>（Linux）</td></tr>
+            <tr><th scope="row">堆栈会碰头吗</th><td>会，是内存不足的典型原因</td><td>基本不会，中间是大片未映射空闲地址</td></tr>
+            <tr><th scope="row">内存不足主因</th><td>地址空间见底、碎片，加上物理内存耗尽</td><td>物理内存 + swap 耗尽、内存泄漏、cgroup / ulimit 限制、碎片</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <footer>
+        <p>本页是简化示意图：32 位图中各区块大小为帮助理解的示意比例（总量严格按 4GB、用户态 3GB / 2GB 计算），真实进程的布局还会随系统与程序而变化。</p>
+        <p>关键数字：2³² = 4GB；x86-64 48 位寻址 = 256TB；Linux 64 位用户态约 128TB。</p>
+      </footer>
+    </div>
+
+    <script>
+      (function () {
+        /* ---------- 主题切换：默认跟随系统，点按钮手动切换 ---------- */
+        var root = document.documentElement;
+        var btn = document.getElementById('themeBtn');
+        var label = document.getElementById('themeLabel');
+        function effectiveTheme() {
+          var t = root.getAttribute('data-theme');
+          if (t) return t;
+          return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        function syncLabel() {
+          label.textContent = effectiveTheme() === 'dark' ? '浅色' : '深色';
+        }
+        btn.addEventListener('click', function () {
+          root.setAttribute('data-theme', effectiveTheme() === 'dark' ? 'light' : 'dark');
+          syncLabel();
+        });
+        syncLabel();
+
+        /* ---------- 01 · 32 位交互图 ---------- */
+        var TOTAL = 4;               // GB
+        var FIXED_TEXT = 0.30;       // 程序本身
+        var MMAP = 0.40;             // mmap / 共享库
+        var userSpace = 3;           // Linux 默认
+        var slider = document.getElementById('grow32');
+        var sliderVal = document.getElementById('grow32Val');
+        var el = {
+          kernel: document.getElementById('segKernel'),
+          stack: document.getElementById('segStack'),
+          mmap: document.getElementById('segMmap'),
+          free: document.getElementById('segFree'),
+          collide: document.getElementById('segCollide'),
+          heap: document.getElementById('segHeap'),
+          text: document.getElementById('segText'),
+          kernelSize: document.getElementById('kernelSize'),
+          stackSize: document.getElementById('stackSize'),
+          heapSize: document.getElementById('heapSize'),
+          freeSize: document.getElementById('freeSize'),
+          addrBoundary: document.getElementById('addrBoundary'),
+          roHeap: document.getElementById('roHeap'),
+          roStack: document.getElementById('roStack'),
+          roFree: document.getElementById('roFree'),
+          status: document.getElementById('status32'),
+          statusSub: document.getElementById('status32Sub')
+        };
+        function pct(gb) { return (gb / TOTAL * 100) + '%'; }
+        function fmt(gb) { return gb.toFixed(2) + ' GB'; }
+
+        function render32() {
+          var t = Number(slider.value) / 100;
+          sliderVal.textContent = slider.value + '%';
+          var kernel = TOTAL - userSpace;
+          var heap = 0.20 + 1.60 * t;
+          var stack = 0.10 + 0.90 * t;
+          var free = userSpace - FIXED_TEXT - MMAP - heap - stack;
+          var collided = free <= 0;
+          var showHeap = heap, showStack = stack;
+          if (collided) {
+            var over = -free;
+            showHeap = heap - over * (heap / (heap + stack));
+            showStack = stack - over * (stack / (heap + stack));
+            free = 0;
+          }
+          el.kernel.style.height = pct(kernel);
+          el.stack.style.height = pct(showStack);
+          el.mmap.style.height = pct(MMAP);
+          el.heap.style.height = pct(showHeap);
+          el.text.style.height = pct(FIXED_TEXT);
+          el.free.style.height = pct(Math.max(free, 0));
+          el.free.style.display = collided ? 'none' : 'flex';
+          el.collide.style.display = collided ? 'flex' : 'none';
+          el.collide.style.height = collided ? '7%' : '0';
+          el.kernelSize.textContent = fmt(kernel);
+          el.stackSize.textContent = fmt(stack);
+          el.heapSize.textContent = fmt(heap);
+          el.freeSize.textContent = fmt(Math.max(free, 0));
+          el.addrBoundary.innerHTML = (userSpace === 3 ? '0xC0000000' : '0x80000000') + '<br />' + userSpace + 'GB';
+          el.roHeap.textContent = fmt(heap);
+          el.roStack.textContent = fmt(stack);
+          el.roFree.textContent = collided ? '0 GB' : fmt(free);
+
+          el.status.classList.toggle('bad', collided);
+          if (collided) {
+            el.status.firstChild.textContent = '内存不足：地址空间耗尽 ';
+            el.statusSub.textContent = 'Heap、mmap 区和 Stack 已经挤满用户态，没有连续地址可用——新申请会失败（malloc 返回 NULL），或者栈再往下长就直接溢出崩溃。这正是 32 位最典型的死法。';
+          } else if (free < 0.45) {
+            el.status.firstChild.textContent = '已经很挤了 ';
+            el.statusSub.textContent = '只剩 ' + fmt(free) + ' 空闲地址。再申请一块稍大的连续内存，就可能因为没有整块空间而失败——哪怕总量看起来还没用完，这就是碎片的杀伤力。';
+          } else {
+            el.status.firstChild.textContent = '运行正常 ';
+            el.statusSub.textContent = '空闲地址还很充裕，Heap 和 Stack 各长各的，互不干扰。';
+          }
+        }
+        slider.addEventListener('input', render32);
+
+        var btnLinux = document.getElementById('osLinux');
+        var btnWin = document.getElementById('osWin');
+        function setOS(linux) {
+          userSpace = linux ? 3 : 2;
+          btnLinux.setAttribute('aria-pressed', linux ? 'true' : 'false');
+          btnWin.setAttribute('aria-pressed', linux ? 'false' : 'true');
+          render32();
+        }
+        btnLinux.addEventListener('click', function () { setOS(true); });
+        btnWin.addEventListener('click', function () { setOS(false); });
+
+        /* 自动演示 */
+        var playBtn = document.getElementById('playBtn');
+        var timer = null;
+        playBtn.addEventListener('click', function () {
+          if (timer) { clearInterval(timer); timer = null; playBtn.querySelector('span').textContent = '自动演示长到碰头'; return; }
+          if (Number(slider.value) >= 100) slider.value = 0;
+          playBtn.querySelector('span').textContent = '暂停演示';
+          timer = setInterval(function () {
+            var v = Number(slider.value) + 1;
+            slider.value = v;
+            render32();
+            if (v >= 100) { clearInterval(timer); timer = null; playBtn.querySelector('span').textContent = '再演示一次'; }
+          }, 30);
+        });
+        render32();
+
+        /* ---------- 02 · 64 位交互图 ---------- */
+        var USER64_GB = 128 * 1024; // 128TB 换算成 GB
+        var steps = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
+        var slider64 = document.getElementById('grow64');
+        var val64 = document.getElementById('grow64Val');
+        var roAmt = document.getElementById('ro64Amt');
+        var roPct = document.getElementById('ro64Pct');
+        var roLeft = document.getElementById('ro64Left');
+        var thinHeap = document.getElementById('thinHeap');
+        var thinStack = document.getElementById('thinStack');
+        function fmtAmt(gb) {
+          return gb >= 1024 ? (gb / 1024) + ' TB' : gb + ' GB';
+        }
+        function render64() {
+          var gb = steps[Number(slider64.value)];
+          val64.textContent = fmtAmt(gb);
+          roAmt.textContent = fmtAmt(gb);
+          var p = gb / USER64_GB * 100;
+          roPct.textContent = (p < 0.01 ? p.toFixed(4) : p.toFixed(2)) + '%';
+          var leftGB = USER64_GB - gb;
+          roLeft.textContent = '≈' + (leftGB / 1024).toFixed(leftGB / 1024 >= 100 ? 0 : 1) + ' TB';
+          var px = Math.max(3, Math.min(26, p * 30));
+          thinHeap.style.height = px + 'px';
+          thinStack.style.height = px + 'px';
+        }
+        slider64.addEventListener('input', render64);
+        render64();
+      })();
+    </script>
+  </body>
+</html>
